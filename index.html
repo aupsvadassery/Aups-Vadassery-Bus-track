@@ -1584,6 +1584,34 @@
       }, 900);
     }
 
+        function getSmartPosition(onSuccess, onError) {
+      if (!("geolocation" in navigator)) {
+        onError("Geolocation is not supported in this browser.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        onSuccess,
+        err => {
+          if (err && err.code === 1) {
+            onError("Location permission denied. Tap the icon next to the URL bar → Permissions → Allow Location.");
+            return;
+          }
+          // Fallback to network/4G location (works indoors when satellite GPS times out)
+          navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            err2 => {
+              const reason = err2 && err2.code === 1
+                ? "Location permission denied in Chrome."
+                : "Could not get GPS signal. Step near a window or outdoors and try again.";
+              onError(reason);
+            },
+            { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+          );
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 12000 }
+      );
+    }
+
     // ==================== DRIVER LIVE GPS ====================
     function startDriverGps() {
       const busId = document.getElementById("driverBusSelect").value;
@@ -1608,17 +1636,14 @@
             saveAppState(true);
             renderAll();
           },
-          () => {
-            showToast("Phone GPS unavailable here — using route start coordinates.", "info");
-            const stops = getOrderedRouteStops(bus, tripKey);
-            if (stops[0]) {
-              bus.live.lat = stops[0].lat;
-              bus.live.lng = stops[0].lng;
+          err => {
+            if (err && err.code === 1) {
+              showToast("Allow Location in Chrome (tap icon next to URL bar).", "error");
+            } else {
+              showToast("Searching for GPS signal (works best outdoors)...", "info");
             }
-            saveAppState(true);
-            renderAll();
           },
-          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+          { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
         );
       } else {
         showToast("Geolocation not supported in this browser.", "error");
@@ -1884,15 +1909,11 @@
           showToast(`Saved "${name}" to ${tripKey.toUpperCase()}!`, "success");
           renderAll();
         };
-        if ("geolocation" in navigator) {
-          navigator.geolocation.getCurrentPosition(
-            pos => addStopWithCoords(pos.coords.latitude, pos.coords.longitude),
-            () => addStopWithCoords(bus.live.lat + 0.002, bus.live.lng + 0.002),
-            { enableHighAccuracy: true, timeout: 6000 }
-          );
-        } else {
-          addStopWithCoords(bus.live.lat + 0.002, bus.live.lng + 0.002);
-        }
+        showToast("Capturing stop GPS...", "info");
+        getSmartPosition(
+          pos => addStopWithCoords(pos.coords.latitude, pos.coords.longitude),
+          errMsg => showToast(errMsg, "error")
+        );
       });
 
       document.getElementById("clearAbsentListBtn").addEventListener("click", () => {
@@ -2036,18 +2057,14 @@
       });
 
       document.getElementById("fillCurrentGpsForStopBtn").addEventListener("click", () => {
-        if (!("geolocation" in navigator)) {
-          showToast("GPS unavailable on this device.", "error");
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
+        showToast("Reading current GPS...", "info");
+        getSmartPosition(
           pos => {
             document.getElementById("newStopLatInput").value = pos.coords.latitude.toFixed(6);
             document.getElementById("newStopLngInput").value = pos.coords.longitude.toFixed(6);
             showToast("Current GPS coordinates filled!", "success");
           },
-          () => showToast("Could not read GPS. Enter coordinates manually.", "error"),
-          { enableHighAccuracy: true, timeout: 6000 }
+          errMsg => showToast(errMsg, "error")
         );
       });
 
@@ -2085,11 +2102,8 @@
       });
 
       document.getElementById("detectSchoolGpsBtn").addEventListener("click", () => {
-        if (!("geolocation" in navigator)) {
-          showToast("Open on GitHub Pages in Chrome to use phone GPS.", "error");
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
+        showToast("Detecting GPS location...", "info");
+        getSmartPosition(
           pos => {
             SCHOOL.lat = pos.coords.latitude;
             SCHOOL.lng = pos.coords.longitude;
@@ -2097,11 +2111,10 @@
             addLog(`School gate GPS calibrated to ${SCHOOL.lat.toFixed(5)}, ${SCHOOL.lng.toFixed(5)}.`);
             saveAppState(true);
             window._aupsRouteFitted = false;
-            showToast("Exact school gate GPS saved!", "success");
+            showToast(`School gate GPS saved (${SCHOOL.lat.toFixed(4)}, ${SCHOOL.lng.toFixed(4)})!`, "success");
             renderAll();
           },
-          () => showToast("GPS blocked in preview — open the GitHub Pages link in Chrome at school.", "info"),
-          { enableHighAccuracy: true, timeout: 8000 }
+          errMsg => showToast(errMsg, "error")
         );
       });
 
